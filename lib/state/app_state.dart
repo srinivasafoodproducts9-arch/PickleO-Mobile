@@ -2608,20 +2608,18 @@ class AppState extends ChangeNotifier {
     _activeCheckoutRequestId = null;
 
     // Fire verification to backend
-    Map<String, dynamic>? verifiedOrderPayload;
-    try {
-      final verifyResp = await auth.verifyRazorpayPayment(
-        requestId: reqId,
-        razorpayOrderId: razorpayOrderId.isNotEmpty ? razorpayOrderId : backendOrderId,
-        razorpayPaymentId: razorpayPaymentId,
-        razorpaySignature: razorpaySignature,
-      );
-      if (verifyResp.success && verifyResp.data != null && verifyResp.data!.isNotEmpty) {
-        verifiedOrderPayload = verifyResp.data;
-      }
-    } catch (e) {
-      debugPrint('Online payment verification error: $e');
+    final verifyResp = await auth.verifyRazorpayPayment(
+      requestId: reqId,
+      razorpayOrderId: razorpayOrderId.isNotEmpty ? razorpayOrderId : backendOrderId,
+      razorpayPaymentId: razorpayPaymentId,
+      razorpaySignature: razorpaySignature,
+    );
+
+    if (!verifyResp.success) {
+      throw Exception(verifyResp.message ?? 'Payment verification failed on the server.');
     }
+
+    final Map<String, dynamic>? verifiedOrderPayload = verifyResp.data;
 
     final updatedJson = Map<String, dynamic>.from(orderData);
     if (verifiedOrderPayload != null) {
@@ -2731,8 +2729,32 @@ class AppState extends ChangeNotifier {
     try {
       final response = await auth.getOrders(limit: limit);
       if (response.success && response.data != null) {
+        final previousById = <String, UserOrder>{
+          for (final o in _orders)
+            if (o.id.isNotEmpty) o.id: o,
+        };
+        final mergedItems = response.data!.items.map((incoming) {
+          final prev = previousById[incoming.id];
+          if (prev != null &&
+              prev.deliveryPartnerInfo != null &&
+              incoming.deliveryPartnerInfo == null &&
+              prev.carrier == incoming.carrier &&
+              prev.trackingNumber == incoming.trackingNumber) {
+            return incoming.copyWith(
+              deliveryPartnerInfo: prev.deliveryPartnerInfo,
+              courierName: incoming.courierName.isNotEmpty
+                  ? incoming.courierName
+                  : prev.courierName,
+              courierPhone: incoming.courierPhone.isNotEmpty
+                  ? incoming.courierPhone
+                  : prev.courierPhone,
+            );
+          }
+          return incoming;
+        }).toList();
+
         _orders.clear();
-        _orders.addAll(response.data!.items);
+        _orders.addAll(mergedItems);
         _ordersNextToken = response.data!.nextToken;
         _hasLoadedOrders = true;
 

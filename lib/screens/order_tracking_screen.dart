@@ -250,12 +250,68 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
         : 'Your order is on its way';
   }
 
+  IconData _vehicleIconFor(String vehicleType) {
+    final v = vehicleType.trim().toLowerCase();
+    if (v.contains('bike') ||
+        v.contains('motor') ||
+        v.contains('scooter') ||
+        v.contains('two')) {
+      return Icons.two_wheeler_rounded;
+    }
+    if (v.contains('car') || v.contains('sedan') || v.contains('hatch')) {
+      return Icons.directions_car_rounded;
+    }
+    if (v.contains('auto') || v.contains('rickshaw') || v.contains('three')) {
+      return Icons.electric_rickshaw_rounded;
+    }
+    if (v.contains('cycle') || v.contains('bicycle')) {
+      return Icons.pedal_bike_rounded;
+    }
+    if (v.contains('van') ||
+        v.contains('truck') ||
+        v.contains('tempo') ||
+        v.contains('mini')) {
+      return Icons.local_shipping_rounded;
+    }
+    return Icons.delivery_dining_rounded;
+  }
+
+  bool _isRedundantInHouseTracking(UserOrder order) {
+    if (!order.isInHouseDelivery) return false;
+    final tn = order.trackingNumber.trim().toLowerCase();
+    if (tn.isEmpty) return false;
+    final name = order.deliveryPartnerName.trim().toLowerCase();
+    final veh = order.deliveryVehicleNumber.trim().toLowerCase();
+    if (name.isNotEmpty && veh.isNotEmpty) {
+      return tn.contains(name) && tn.contains(veh);
+    }
+    return false;
+  }
+
   String _buildTrackingShareMessage(UserOrder order) {
     final partner = order.deliveryPartner.isNotEmpty
         ? order.deliveryPartner
         : (order.carrier.isNotEmpty ? order.carrier : '');
     final tracking = order.trackingNumber;
     final orderNum = order.shortOrderNumber;
+
+    if (order.isInHouseDelivery &&
+        (order.deliveryPartnerName.isNotEmpty || order.hasDeliveryVehicle)) {
+      final lines = <String>[
+        'Hi! My Pickleo order #$orderNum is being delivered by ${partner.isNotEmpty ? partner : "Pickleo In-house Fleet"}.',
+      ];
+      if (order.deliveryPartnerName.isNotEmpty) {
+        final phonePart = order.deliveryPartnerPhone.isNotEmpty
+            ? ' (${order.deliveryPartnerPhone})'
+            : '';
+        lines.add('Delivery Partner: ${order.deliveryPartnerName}$phonePart');
+      }
+      if (order.deliveryPartnerInfo?.formattedVehicle.isNotEmpty == true) {
+        lines.add('Vehicle: ${order.deliveryPartnerInfo!.formattedVehicle}');
+      }
+      lines.add('Track your order in Pickleo app!');
+      return lines.join('\n');
+    }
 
     if (tracking.isNotEmpty && partner.isNotEmpty) {
       return 'Hi! My Pickleo order #$orderNum is out for delivery with $partner.\nTracking Number: $tracking\nTrack your order in Pickleo app!';
@@ -415,7 +471,10 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
   }
 
   Future<void> _callCaptain(UserOrder order) async {
-    final phone = order.courierPhone.replaceAll(RegExp(r'[^\d+]'), '');
+    final rawPhone = order.deliveryPartnerPhone.isNotEmpty
+        ? order.deliveryPartnerPhone
+        : order.courierPhone;
+    final phone = rawPhone.replaceAll(RegExp(r'[^\d+]'), '');
     if (phone.isNotEmpty) {
       final telUri = Uri.parse('tel:$phone');
       try {
@@ -426,10 +485,13 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
       } catch (_) {}
     }
     if (!mounted) return;
-    final contact = order.courierPhone.isNotEmpty ? order.courierPhone : order.courierName;
+    final partnerLabel = order.deliveryPartnerName.isNotEmpty
+        ? order.deliveryPartnerName
+        : 'Delivery Partner';
+    final contact = rawPhone.isNotEmpty ? '$partnerLabel ($rawPhone)' : partnerLabel;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Calling Courier Captain $contact...'),
+        content: Text('Calling $contact...'),
         backgroundColor: AppColors.textPrimary,
         duration: const Duration(seconds: 2),
       ),
@@ -509,7 +571,84 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                     ),
                   ],
                 ),
-                if (tracking.isNotEmpty) ...[
+                if (order.isInHouseDelivery &&
+                    (order.deliveryPartnerName.isNotEmpty ||
+                        order.hasDeliveryVehicle)) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF9F9F8),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.borderCard),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (order.deliveryPartnerName.isNotEmpty)
+                          Row(
+                            children: [
+                              const Icon(Icons.person_rounded,
+                                  size: 16, color: AppColors.leafGreen),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Partner: ',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  order.deliveryPartnerPhone.isNotEmpty
+                                      ? '${order.deliveryPartnerName} (${order.deliveryPartnerPhone})'
+                                      : order.deliveryPartnerName,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        if (order.deliveryPartnerInfo?.formattedVehicle.isNotEmpty == true) ...[
+                          if (order.deliveryPartnerName.isNotEmpty)
+                            const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Icon(
+                                _vehicleIconFor(order.deliveryVehicleType),
+                                size: 16,
+                                color: AppColors.pickleOrange,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Vehicle: ',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  order.deliveryPartnerInfo!.formattedVehicle,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ] else if (tracking.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -858,7 +997,10 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                                     : (currentOrder.isDelivered
                                         ? 'Delivered ${currentOrder.deliveredDateFormatted}'
                                         : (currentOrder.isOutForDelivery
-                                            ? 'Arriving Today • Out with ${currentOrder.deliveryPartner.isNotEmpty ? currentOrder.deliveryPartner : "delivery partner"}'
+                                            ? (currentOrder.isInHouseDelivery &&
+                                                    currentOrder.deliveryPartnerName.isNotEmpty
+                                                ? 'Arriving Today • Out with ${currentOrder.deliveryPartnerName} (${currentOrder.deliveryPartner.isNotEmpty ? currentOrder.deliveryPartner : "In-house Fleet"})'
+                                                : 'Arriving Today • Out with ${currentOrder.deliveryPartner.isNotEmpty ? currentOrder.deliveryPartner : "delivery partner"}')
                                             : 'Arriving ${currentOrder.deliverySlot.isNotEmpty ? currentOrder.deliverySlot : "Tomorrow, 2:00 PM – 4:00 PM"}'))),
                             style: GoogleFonts.poppins(
                               fontSize: 12,
@@ -1222,9 +1364,12 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                           child: Icon(
                             currentOrder.isDelivered
                                 ? Icons.verified_rounded
-                                : (currentOrder.isOutForDelivery
-                                    ? Icons.delivery_dining_rounded
-                                    : Icons.local_shipping_rounded),
+                                : (currentOrder.isInHouseDelivery &&
+                                        currentOrder.deliveryVehicleType.isNotEmpty
+                                    ? _vehicleIconFor(currentOrder.deliveryVehicleType)
+                                    : (currentOrder.isOutForDelivery
+                                        ? Icons.delivery_dining_rounded
+                                        : Icons.local_shipping_rounded)),
                             size: 24,
                             color: currentOrder.isDelivered
                                 ? AppColors.leafGreen
@@ -1254,7 +1399,25 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  if (currentOrder.carrier.isNotEmpty ||
+                                  if (currentOrder.isInHouseDelivery) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 1.5),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE8F5E9),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        'In-House',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.leafGreen,
+                                        ),
+                                      ),
+                                    ),
+                                  ] else if (currentOrder.carrier.isNotEmpty ||
                                       currentOrder.deliveryTracking?.provider.isNotEmpty == true) ...[
                                     const SizedBox(width: 6),
                                     Container(
@@ -1277,10 +1440,14 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                                 ],
                               ),
                               Text(
-                                currentOrder.courierName.isNotEmpty &&
-                                        currentOrder.courierName != currentOrder.deliveryPartner
-                                    ? 'Captain: ${currentOrder.courierName}${currentOrder.courierRating > 0 ? " • ${currentOrder.courierRating} ★" : ""}'
-                                    : 'Delivery Partner${currentOrder.courierRating > 0 ? " • ${currentOrder.courierRating} ★" : ""}',
+                                currentOrder.isInHouseDelivery
+                                    ? (currentOrder.isDelivered
+                                        ? 'Delivered by Pickleo Fleet'
+                                        : 'Pickleo Direct Delivery')
+                                    : (currentOrder.courierName.isNotEmpty &&
+                                            currentOrder.courierName != currentOrder.deliveryPartner
+                                        ? 'Captain: ${currentOrder.courierName}${currentOrder.courierRating > 0 ? " • ${currentOrder.courierRating} ★" : ""}'
+                                        : 'Delivery Partner${currentOrder.courierRating > 0 ? " • ${currentOrder.courierRating} ★" : ""}'),
                                 style: GoogleFonts.poppins(
                                   fontSize: 12,
                                   color: AppColors.textSecondary,
@@ -1335,7 +1502,10 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                                         ? 'Delivered'
                                         : (currentOrder.isOutForDelivery
                                             ? 'Out for Delivery'
-                                            : 'On Schedule')),
+                                            : (currentOrder.isInHouseDelivery &&
+                                                    currentOrder.deliveryPartnerName.isNotEmpty
+                                                ? 'Assigned'
+                                                : 'On Schedule'))),
                                 style: GoogleFonts.poppins(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
@@ -1352,9 +1522,250 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                       ],
                     ),
 
+                    // In-House Delivery Partner Details Box
+                    if (currentOrder.isInHouseDelivery &&
+                        (currentOrder.deliveryPartnerName.isNotEmpty ||
+                            currentOrder.deliveryPartnerPhone.isNotEmpty ||
+                            currentOrder.hasDeliveryVehicle)) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF9F9F8),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.borderCard),
+                        ),
+                        child: Column(
+                          children: [
+                            if (currentOrder.deliveryPartnerName.isNotEmpty)
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.leafGreen.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Icon(
+                                      Icons.person_rounded,
+                                      size: 16,
+                                      color: AppColors.leafGreen,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Delivery Partner',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                        Text(
+                                          currentOrder.deliveryPartnerName,
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            if (currentOrder.deliveryPartnerName.isNotEmpty &&
+                                currentOrder.hasDeliveryVehicle)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Divider(height: 1),
+                              ),
+                            if (currentOrder.hasDeliveryVehicle)
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.pickleOrange.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Icon(
+                                      _vehicleIconFor(currentOrder.deliveryVehicleType),
+                                      size: 16,
+                                      color: AppColors.pickleOrange,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Vehicle',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                        Row(
+                                          children: [
+                                            if (currentOrder.deliveryVehicleType.isNotEmpty) ...[
+                                              Text(
+                                                currentOrder.deliveryVehicleType,
+                                                style: GoogleFonts.poppins(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.textPrimary,
+                                                ),
+                                              ),
+                                              if (currentOrder.deliveryVehicleNumber.isNotEmpty)
+                                                const SizedBox(width: 8),
+                                            ],
+                                            if (currentOrder.deliveryVehicleNumber.isNotEmpty)
+                                              Flexible(
+                                                child: InkWell(
+                                                  onTap: () {
+                                                    final vehNo = currentOrder.deliveryVehicleNumber;
+                                                    Clipboard.setData(ClipboardData(text: vehNo));
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      SnackBar(
+                                                        content: Row(
+                                                          children: [
+                                                            const Icon(Icons.check_circle_outline,
+                                                                color: Colors.white, size: 18),
+                                                            const SizedBox(width: 8),
+                                                            Text('Vehicle # $vehNo copied!'),
+                                                          ],
+                                                        ),
+                                                        backgroundColor: AppColors.leafGreen,
+                                                        duration: const Duration(seconds: 2),
+                                                      ),
+                                                    );
+                                                  },
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(
+                                                        horizontal: 8, vertical: 2.5),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.white,
+                                                      borderRadius: BorderRadius.circular(6),
+                                                      border: Border.all(
+                                                          color: AppColors.borderCard),
+                                                    ),
+                                                    child: Text(
+                                                      currentOrder.deliveryVehicleNumber,
+                                                      style: GoogleFonts.poppins(
+                                                        fontSize: 12,
+                                                        fontWeight: FontWeight.w700,
+                                                        letterSpacing: 0.5,
+                                                        color: AppColors.textPrimary,
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            if ((currentOrder.deliveryPartnerName.isNotEmpty ||
+                                    currentOrder.hasDeliveryVehicle) &&
+                                currentOrder.deliveryPartnerPhone.isNotEmpty)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Divider(height: 1),
+                              ),
+                            if (currentOrder.deliveryPartnerPhone.isNotEmpty)
+                              InkWell(
+                                onTap: () => _callCaptain(currentOrder),
+                                borderRadius: BorderRadius.circular(8),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 30,
+                                      height: 30,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.leafGreen.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(
+                                        Icons.phone_rounded,
+                                        size: 16,
+                                        color: AppColors.leafGreen,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Contact Number',
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                          Text(
+                                            currentOrder.deliveryPartnerPhone,
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.textPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE8F5E9),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.call_rounded,
+                                              size: 13, color: AppColors.leafGreen),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Call',
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.leafGreen,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+
                     // Tracking Number Box
-                    if (currentOrder.trackingNumber.isNotEmpty ||
-                        (currentOrder.deliveryTracking?.shipmentId.isNotEmpty == true)) ...[
+                    if ((currentOrder.trackingNumber.isNotEmpty ||
+                            (currentOrder.deliveryTracking?.shipmentId.isNotEmpty == true)) &&
+                        !_isRedundantInHouseTracking(currentOrder)) ...[
                       const SizedBox(height: 12),
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -1618,26 +2029,66 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                     ],
 
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        if (currentOrder.courierPhone.isNotEmpty) ...[
+                    if (currentOrder.isInHouseDelivery &&
+                        !currentOrder.hasValidTrackingUrl)
+                      Row(
+                        children: [
+                          if (currentOrder.deliveryPartnerPhone.isNotEmpty) ...[
+                            Expanded(
+                              child: SizedBox(
+                                height: 42,
+                                child: ElevatedButton.icon(
+                                  onPressed: () => _callCaptain(currentOrder),
+                                  icon: const Icon(Icons.call_rounded,
+                                      size: 16, color: Colors.white),
+                                  label: Text(
+                                    'Call Partner',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.leafGreen,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
                           Expanded(
                             child: SizedBox(
                               height: 42,
                               child: ElevatedButton.icon(
-                                onPressed: () => _callCaptain(currentOrder),
-                                icon: const Icon(Icons.call,
-                                    size: 16, color: AppColors.textPrimary),
+                                onPressed: () =>
+                                    _showShareTrackingSheet(context, currentOrder),
+                                icon: Icon(
+                                  Icons.share_rounded,
+                                  size: 16,
+                                  color: currentOrder.deliveryPartnerPhone.isNotEmpty
+                                      ? AppColors.textPrimary
+                                      : Colors.white,
+                                ),
                                 label: Text(
-                                  'Call Captain',
+                                  'Share',
                                   style: GoogleFonts.poppins(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.textPrimary,
+                                    color: currentOrder.deliveryPartnerPhone.isNotEmpty
+                                        ? AppColors.textPrimary
+                                        : Colors.white,
                                   ),
                                 ),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.surfaceLow,
+                                  backgroundColor:
+                                      currentOrder.deliveryPartnerPhone.isNotEmpty
+                                          ? AppColors.surfaceLow
+                                          : AppColors.leafGreen,
                                   elevation: 0,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10),
@@ -1646,17 +2097,80 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                               ),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                        ] else ...[
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          if (currentOrder.deliveryPartnerPhone.isNotEmpty) ...[
+                            Expanded(
+                              child: SizedBox(
+                                height: 42,
+                                child: ElevatedButton.icon(
+                                  onPressed: () => _callCaptain(currentOrder),
+                                  icon: const Icon(Icons.call,
+                                      size: 16, color: AppColors.textPrimary),
+                                  label: Text(
+                                    'Call Captain',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.surfaceLow,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ] else ...[
+                            Expanded(
+                              child: SizedBox(
+                                height: 42,
+                                child: ElevatedButton.icon(
+                                  onPressed: () =>
+                                      _showShareTrackingSheet(context, currentOrder),
+                                  icon: const Icon(Icons.share_rounded,
+                                      size: 16, color: Colors.white),
+                                  label: Text(
+                                    'Share',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.leafGreen,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
                           Expanded(
                             child: SizedBox(
                               height: 42,
                               child: ElevatedButton.icon(
-                                onPressed: () => _showShareTrackingSheet(context, currentOrder),
-                                icon: const Icon(Icons.share_rounded,
-                                    size: 16, color: Colors.white),
+                                onPressed: () =>
+                                    _handleTrackShipment(context, currentOrder),
+                                icon: const Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
                                 label: Text(
-                                  'Share',
+                                  'Track',
                                   style: GoogleFonts.poppins(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -1664,7 +2178,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                                   ),
                                 ),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.leafGreen,
+                                  backgroundColor: AppColors.pickleOrange,
                                   elevation: 0,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10),
@@ -1673,38 +2187,8 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen>
                               ),
                             ),
                           ),
-                          const SizedBox(width: 10),
                         ],
-                        Expanded(
-                          child: SizedBox(
-                            height: 42,
-                            child: ElevatedButton.icon(
-                              onPressed: () => _handleTrackShipment(context, currentOrder),
-                              icon: const Icon(
-                                Icons.open_in_new_rounded,
-                                size: 16,
-                                color: Colors.white,
-                              ),
-                              label: Text(
-                                'Track',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.pickleOrange,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
                   ],
                 ),
               ),

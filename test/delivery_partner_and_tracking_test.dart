@@ -299,5 +299,188 @@ void main() {
       expect(find.textContaining('PKL-123456'), findsWidgets);
       expect(find.textContaining('AWB'), findsNothing);
     });
+
+    testWidgets('Displays In-house Fleet partner name, vehicle details, and Call button in OrdersScreen',
+        (tester) async {
+      final appState = AppState();
+      final inHouseOrder = UserOrder.fromJson({
+        'id': 'ORD-INHOUSE-LIST',
+        'displayId': 'PKL-90101',
+        'status': 'Out for Delivery',
+        'carrier': 'In-house Fleet',
+        'trackingNumber': 'Ravi Kumar - TS-09-XY-9999',
+        'deliveryPartnerName': 'Ravi Kumar',
+        'deliveryPartnerPhone': '+919876543210',
+        'deliveryPartner': {
+          'name': 'Ravi Kumar',
+          'phone': '+919876543210',
+          'type': 'in_house',
+          'vehicleType': 'Bike',
+          'vehicleNumber': 'TS-09-XY-9999',
+        },
+        'total': 599,
+        'items': [],
+      });
+
+      appState.setActiveOrder(inHouseOrder);
+
+      await tester.pumpWidget(
+        AppStateProvider(
+          appState: appState,
+          child: const MaterialApp(
+            home: OrdersScreen(isTab: false),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('In-house Fleet'), findsWidgets);
+      expect(find.textContaining('Ravi Kumar'), findsWidgets);
+      expect(find.textContaining('Bike • TS-09-XY-9999'), findsWidgets);
+      expect(find.text('Call'), findsOneWidget);
+    });
+  });
+
+  group('In-House Delivery Partner Assignment Tests', () {
+    test('Parses full in-house deliveryPartner payload and serializes cleanly', () {
+      final json = {
+        'id': 'ORD-INHOUSE-1',
+        'displayId': 'SFPKLO301',
+        'status': 'Out for Delivery',
+        'carrier': 'In-house Fleet',
+        'trackingNumber': 'Ravi Kumar - TS-09-XY-9999',
+        'deliveryPartnerName': 'Ravi Kumar',
+        'deliveryPartnerPhone': '+919876543210',
+        'deliveryPartner': {
+          'name': 'Ravi Kumar',
+          'phone': '+919876543210',
+          'type': 'in_house',
+          'vehicleType': 'Bike',
+          'vehicleNumber': 'TS-09-XY-9999',
+        },
+        'amount': 650,
+        'subtotal': 650,
+        'items': [],
+      };
+
+      final order = UserOrder.fromJson(json);
+
+      expect(order.isInHouseDelivery, isTrue);
+      expect(order.carrier, equals('In-house Fleet'));
+      expect(order.deliveryPartner, equals('In-house Fleet'));
+      expect(order.trackingNumber, equals('Ravi Kumar - TS-09-XY-9999'));
+      expect(order.deliveryPartnerName, equals('Ravi Kumar'));
+      expect(order.deliveryPartnerPhone, equals('+919876543210'));
+      expect(order.courierName, equals('Ravi Kumar'));
+      expect(order.courierPhone, equals('+919876543210'));
+      expect(order.deliveryPartnerInfo, isNotNull);
+      expect(order.deliveryPartnerInfo!.type, equals('in_house'));
+      expect(order.deliveryPartnerInfo!.isInHouse, isTrue);
+      expect(order.deliveryVehicleType, equals('Bike'));
+      expect(order.deliveryVehicleNumber, equals('TS-09-XY-9999'));
+      expect(order.deliveryPartnerInfo!.formattedVehicle, equals('Bike • TS-09-XY-9999'));
+      expect(order.hasDeliveryVehicle, isTrue);
+      expect(order.hasCourierAssigned, isTrue);
+      expect(order.isOutForDelivery, isTrue);
+
+      // Step 5 timeline reflects assigned in-house rider & vehicle
+      expect(order.trackingSteps[5].title, equals('Out for Delivery'));
+      expect(order.trackingSteps[5].sub, contains('Ravi Kumar'));
+      expect(order.trackingSteps[5].sub, contains('Bike • TS-09-XY-9999'));
+
+      // Serialization round-trip
+      final outJson = order.toJson();
+      expect(outJson['carrier'], equals('In-house Fleet'));
+      expect(outJson['deliveryPartnerName'], equals('Ravi Kumar'));
+      expect(outJson['deliveryPartnerPhone'], equals('+919876543210'));
+      expect(outJson['deliveryPartner'], isA<Map<String, dynamic>>());
+      expect(outJson['deliveryPartner']['type'], equals('in_house'));
+      expect(outJson['deliveryPartner']['vehicleType'], equals('Bike'));
+      expect(outJson['deliveryPartner']['vehicleNumber'], equals('TS-09-XY-9999'));
+    });
+
+    test('Parses top-level deliveryPartnerName and deliveryPartnerPhone when nested object is absent', () {
+      final order = UserOrder.fromJson({
+        'id': 'ORD-INHOUSE-TOP',
+        'status': 'Shipped',
+        'carrier': 'In-house Fleet',
+        'deliveryPartnerName': 'Suresh',
+        'deliveryPartnerPhone': '+919900112233',
+        'items': [],
+      });
+
+      expect(order.isInHouseDelivery, isTrue);
+      expect(order.deliveryPartnerName, equals('Suresh'));
+      expect(order.deliveryPartnerPhone, equals('+919900112233'));
+      expect(order.hasCourierAssigned, isTrue);
+    });
+
+    testWidgets('OrderTrackingScreen renders In-House Fleet card with partner, vehicle, phone, Call Partner and Share',
+        (tester) async {
+      final appState = AppState();
+      final order = UserOrder.fromJson({
+        'id': 'ORD-INHOUSE-UI-1',
+        'displayId': 'PKL-90200',
+        'status': 'Out for Delivery',
+        'carrier': 'In-house Fleet',
+        'trackingNumber': 'Ravi Kumar - TS-09-XY-9999',
+        'deliveryPartnerName': 'Ravi Kumar',
+        'deliveryPartnerPhone': '+919876543210',
+        'deliveryPartner': {
+          'name': 'Ravi Kumar',
+          'phone': '+919876543210',
+          'type': 'in_house',
+          'vehicleType': 'Bike',
+          'vehicleNumber': 'TS-09-XY-9999',
+        },
+        'amount': 550,
+        'items': [],
+      });
+
+      await tester.pumpWidget(
+        AppStateProvider(
+          appState: appState,
+          child: MaterialApp(
+            home: Scaffold(
+              body: OrderTrackingScreen(order: order),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Header & In-House badge
+      expect(find.text('In-house Fleet'), findsWidgets);
+      expect(find.text('In-House'), findsOneWidget);
+      expect(find.text('Pickleo Direct Delivery'), findsOneWidget);
+
+      // Structured partner details
+      expect(find.text('Ravi Kumar'), findsOneWidget);
+      expect(find.text('Bike'), findsOneWidget);
+      expect(find.text('TS-09-XY-9999'), findsOneWidget);
+      expect(find.text('+919876543210'), findsOneWidget);
+
+      // Redundant raw Tracking Number box should be hidden since Name & Vehicle are already shown cleanly
+      expect(find.text('Tracking Number'), findsNothing);
+
+      // Action buttons: Call Partner + Share (no broken external Track button)
+      expect(find.text('Call Partner'), findsOneWidget);
+      expect(find.text('Share'), findsOneWidget);
+      expect(find.text('Track'), findsNothing);
+
+      // Tap vehicle number to copy
+      await tester.tap(find.text('TS-09-XY-9999'));
+      await tester.pump();
+      expect(find.text('Vehicle # TS-09-XY-9999 copied!'), findsOneWidget);
+
+      // Tap Share to open sheet with partner & vehicle summary
+      await tester.ensureVisible(find.text('Share'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share'));
+      await tester.pumpAndSettle();
+      expect(find.text('Share Tracking Details'), findsOneWidget);
+      expect(find.text('Ravi Kumar (+919876543210)'), findsOneWidget);
+      expect(find.text('Bike • TS-09-XY-9999'), findsOneWidget);
+    });
   });
 }

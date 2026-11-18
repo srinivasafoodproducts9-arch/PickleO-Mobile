@@ -418,6 +418,75 @@ class DeliveryTracking {
   };
 }
 
+/// Assigned delivery partner details (e.g. In-house Fleet rider or external courier captain).
+/// Matches the `deliveryPartner` object in GET /consumer/orders/{orderId}.
+class DeliveryPartnerInfo {
+  final String name;
+  final String phone;
+  final String type; // e.g. "in_house", "third_party"
+  final String vehicleType; // e.g. "Bike", "Scooter", "Van", "Car", "Auto"
+  final String vehicleNumber; // e.g. "TS-09-XY-9999"
+
+  const DeliveryPartnerInfo({
+    this.name = '',
+    this.phone = '',
+    this.type = '',
+    this.vehicleType = '',
+    this.vehicleNumber = '',
+  });
+
+  bool get isInHouse {
+    final normalized =
+        type.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
+    return normalized == 'in_house' || normalized == 'inhouse';
+  }
+
+  bool get hasVehicleInfo =>
+      vehicleType.trim().isNotEmpty || vehicleNumber.trim().isNotEmpty;
+
+  bool get hasDetails =>
+      name.trim().isNotEmpty ||
+      phone.trim().isNotEmpty ||
+      type.trim().isNotEmpty ||
+      hasVehicleInfo;
+
+  /// Formatted vehicle label, e.g. "Bike • TS-09-XY-9999"
+  String get formattedVehicle {
+    final vt = vehicleType.trim();
+    final vn = vehicleNumber.trim();
+    if (vt.isNotEmpty && vn.isNotEmpty) return '$vt • $vn';
+    if (vn.isNotEmpty) return vn;
+    if (vt.isNotEmpty) return vt;
+    return '';
+  }
+
+  static String _clean(dynamic val) {
+    final s = val?.toString().trim() ?? '';
+    if (s.isEmpty || s.toLowerCase() == 'null' || s.toLowerCase() == 'string') {
+      return '';
+    }
+    return s;
+  }
+
+  factory DeliveryPartnerInfo.fromJson(Map<String, dynamic> json) {
+    return DeliveryPartnerInfo(
+      name: _clean(json['name']),
+      phone: _clean(json['phone'] ?? json['phoneNumber'] ?? json['phone_number']),
+      type: _clean(json['type'] ?? json['partnerType'] ?? json['partner_type']),
+      vehicleType: _clean(json['vehicleType'] ?? json['vehicle_type']),
+      vehicleNumber: _clean(json['vehicleNumber'] ?? json['vehicle_number']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    if (name.isNotEmpty) 'name': name,
+    if (phone.isNotEmpty) 'phone': phone,
+    if (type.isNotEmpty) 'type': type,
+    if (vehicleType.isNotEmpty) 'vehicleType': vehicleType,
+    if (vehicleNumber.isNotEmpty) 'vehicleNumber': vehicleNumber,
+  };
+}
+
 class OrderRating {
   final String orderId;
   final int rating;
@@ -527,6 +596,7 @@ class UserOrder {
   final String trackingNumber;
   final String trackingUrl;
   final DeliveryTracking? deliveryTracking;
+  final DeliveryPartnerInfo? deliveryPartnerInfo;
   final int orderStep;
   final bool _explicitIsCancelled;
   final String? cancelReason;
@@ -569,6 +639,7 @@ class UserOrder {
     this.trackingNumber = '',
     this.trackingUrl = '',
     this.deliveryTracking,
+    this.deliveryPartnerInfo,
     this.orderStep = 0,
     bool isCancelled = false,
     this.cancelReason,
@@ -641,6 +712,9 @@ class UserOrder {
     }
     if (carrier.trim().isNotEmpty) return carrier.trim();
     if (courierCompany.trim().isNotEmpty) return courierCompany.trim();
+    if (deliveryPartnerInfo?.name.trim().isNotEmpty == true) {
+      return deliveryPartnerInfo!.name.trim();
+    }
     if (courierName.trim().isNotEmpty &&
         courierName.trim().toLowerCase() != 'string' &&
         courierName.trim().toLowerCase() != 'null') {
@@ -649,10 +723,51 @@ class UserOrder {
     return '';
   }
 
+  /// True when assigned to Pickleo's own in-house fleet
+  bool get isInHouseDelivery {
+    if (deliveryPartnerInfo?.isInHouse == true) return true;
+    final c = carrier.trim().toLowerCase();
+    return c.contains('in-house') ||
+        c.contains('in house') ||
+        c.contains('in_house');
+  }
+
+  /// Assigned delivery partner person's name (e.g. "Ravi Kumar")
+  String get deliveryPartnerName {
+    if (deliveryPartnerInfo?.name.trim().isNotEmpty == true) {
+      return deliveryPartnerInfo!.name.trim();
+    }
+    final c = courierName.trim();
+    if (c.isNotEmpty && c.toLowerCase() != 'string' && c.toLowerCase() != 'null') {
+      return c;
+    }
+    return '';
+  }
+
+  /// Assigned delivery partner person's phone (e.g. "+919876543210")
+  String get deliveryPartnerPhone {
+    if (deliveryPartnerInfo?.phone.trim().isNotEmpty == true) {
+      return deliveryPartnerInfo!.phone.trim();
+    }
+    final p = courierPhone.trim();
+    if (p.isNotEmpty && p.toLowerCase() != 'string' && p.toLowerCase() != 'null') {
+      return p;
+    }
+    return '';
+  }
+
+  String get deliveryVehicleType => deliveryPartnerInfo?.vehicleType.trim() ?? '';
+
+  String get deliveryVehicleNumber =>
+      deliveryPartnerInfo?.vehicleNumber.trim() ?? '';
+
+  bool get hasDeliveryVehicle =>
+      deliveryPartnerInfo?.hasVehicleInfo == true;
+
   bool get hasCourierAssigned =>
-      (courierName.trim().isNotEmpty &&
-          courierName.trim().toLowerCase() != 'string' &&
-          courierName.trim().toLowerCase() != 'null') ||
+      deliveryPartnerName.isNotEmpty ||
+      deliveryPartnerPhone.isNotEmpty ||
+      (deliveryPartnerInfo?.hasDetails == true) ||
       carrier.trim().isNotEmpty ||
       trackingNumber.trim().isNotEmpty ||
       deliveryTracking != null ||
@@ -934,69 +1049,128 @@ class UserOrder {
             ? deliveryTracking!.trackingUrl
             : '');
 
-    final rawCarrier = (json['carrier'] ??
-            json['courierCompany'] ??
-            json['courier']?['carrier'] ??
-            json['courier']?['company'] ??
-            json['deliveryPartner']?['carrier'] ??
-            json['deliveryPartner']?['name'] ??
-            json['deliveryPartner']?['company'])
-        ?.toString()
-        .trim();
-    final carrier = (rawCarrier != null &&
-            rawCarrier.isNotEmpty &&
-            rawCarrier.toLowerCase() != 'null' &&
-            rawCarrier.toLowerCase() != 'string')
+    String cleanStr(dynamic val) {
+      final s = val?.toString().trim() ?? '';
+      if (s.isEmpty || s.toLowerCase() == 'null' || s.toLowerCase() == 'string') {
+        return '';
+      }
+      return s;
+    }
+
+    final Map<String, dynamic>? courierMap = json['courier'] is Map
+        ? Map<String, dynamic>.from(json['courier'] as Map)
+        : null;
+    final Map<String, dynamic>? deliveryPartnerMap =
+        json['deliveryPartner'] is Map
+            ? Map<String, dynamic>.from(json['deliveryPartner'] as Map)
+            : (json['delivery_partner'] is Map
+                ? Map<String, dynamic>.from(json['delivery_partner'] as Map)
+                : null);
+    final Map<String, dynamic>? assignedDriverMap =
+        json['assignedDriver'] is Map
+            ? Map<String, dynamic>.from(json['assignedDriver'] as Map)
+            : null;
+    final Map<String, dynamic>? driverMap = json['driver'] is Map
+        ? Map<String, dynamic>.from(json['driver'] as Map)
+        : null;
+    final Map<String, dynamic>? deliveryPersonMap =
+        json['deliveryPerson'] is Map
+            ? Map<String, dynamic>.from(json['deliveryPerson'] as Map)
+            : null;
+
+    final topLevelPartnerName = cleanStr(
+      json['deliveryPartnerName'] ?? json['delivery_partner_name'],
+    );
+    final topLevelPartnerPhone = cleanStr(
+      json['deliveryPartnerPhone'] ?? json['delivery_partner_phone'],
+    );
+
+    DeliveryPartnerInfo? deliveryPartnerInfo;
+    if (deliveryPartnerMap != null) {
+      final parsed = DeliveryPartnerInfo.fromJson(deliveryPartnerMap);
+      deliveryPartnerInfo = DeliveryPartnerInfo(
+        name: parsed.name.isNotEmpty ? parsed.name : topLevelPartnerName,
+        phone: parsed.phone.isNotEmpty ? parsed.phone : topLevelPartnerPhone,
+        type: parsed.type,
+        vehicleType: parsed.vehicleType,
+        vehicleNumber: parsed.vehicleNumber,
+      );
+      if (!deliveryPartnerInfo.hasDetails) {
+        deliveryPartnerInfo = null;
+      }
+    } else if (topLevelPartnerName.isNotEmpty || topLevelPartnerPhone.isNotEmpty) {
+      deliveryPartnerInfo = DeliveryPartnerInfo(
+        name: topLevelPartnerName,
+        phone: topLevelPartnerPhone,
+      );
+    }
+
+    final rawCarrier = cleanStr(
+      json['carrier'] ??
+          json['courierCompany'] ??
+          courierMap?['carrier'] ??
+          courierMap?['company'] ??
+          deliveryPartnerMap?['carrier'] ??
+          deliveryPartnerMap?['company'] ??
+          deliveryPartnerMap?['name'],
+    );
+    final carrier = rawCarrier.isNotEmpty
         ? rawCarrier
         : (deliveryTracking?.provider.isNotEmpty == true
             ? deliveryTracking!.provider
             : '');
 
-    final rawTrackingNumber = (json['trackingNumber'] ??
-            json['tracking_number'] ??
-            json['trackingId'] ??
-            json['tracking_id'] ??
-            json['awb'] ??
-            json['awbNumber'] ??
-            json['awb_number'] ??
-            json['courier']?['trackingNumber'] ??
-            json['courier']?['tracking_number'] ??
-            json['courier']?['trackingId'] ??
-            json['courier']?['awb'] ??
-            json['deliveryPartner']?['trackingNumber'] ??
-            json['deliveryPartner']?['tracking_number'] ??
-            json['deliveryPartner']?['trackingId'])
-        ?.toString()
-        .trim();
-    final trackingNumber = (rawTrackingNumber != null &&
-            rawTrackingNumber.isNotEmpty &&
-            rawTrackingNumber.toLowerCase() != 'null' &&
-            rawTrackingNumber.toLowerCase() != 'string')
+    final rawTrackingNumber = cleanStr(
+      json['trackingNumber'] ??
+          json['tracking_number'] ??
+          json['trackingId'] ??
+          json['tracking_id'] ??
+          json['awb'] ??
+          json['awbNumber'] ??
+          json['awb_number'] ??
+          courierMap?['trackingNumber'] ??
+          courierMap?['tracking_number'] ??
+          courierMap?['trackingId'] ??
+          courierMap?['awb'] ??
+          deliveryPartnerMap?['trackingNumber'] ??
+          deliveryPartnerMap?['tracking_number'] ??
+          deliveryPartnerMap?['trackingId'],
+    );
+    final trackingNumber = rawTrackingNumber.isNotEmpty
         ? rawTrackingNumber
         : (deliveryTracking?.shipmentId.isNotEmpty == true
             ? deliveryTracking!.shipmentId
             : '');
 
-    final courierName = json['courierName']?.toString() ??
-        json['courier']?['name']?.toString() ??
-        json['deliveryPartner']?['name']?.toString() ??
-        json['assignedDriver']?['name']?.toString() ??
-        json['driver']?['name']?.toString() ??
-        json['deliveryPerson']?['name']?.toString() ??
-        '';
-    final courierCompany = json['courierCompany']?.toString() ??
-        json['courier']?['company']?.toString() ??
-        json['deliveryPartner']?['company']?.toString() ??
-        carrier;
-    final courierPhone = json['courierPhone']?.toString() ??
-        json['courier']?['phone']?.toString() ??
-        json['deliveryPartner']?['phone']?.toString() ??
-        json['assignedDriver']?['phone']?.toString() ??
-        json['driver']?['phone']?.toString() ??
-        '';
+    final courierName = [
+      deliveryPartnerInfo?.name ?? '',
+      topLevelPartnerName,
+      cleanStr(json['courierName'] ?? json['courier_name']),
+      cleanStr(courierMap?['name']),
+      cleanStr(assignedDriverMap?['name']),
+      cleanStr(driverMap?['name']),
+      cleanStr(deliveryPersonMap?['name']),
+    ].firstWhere((s) => s.isNotEmpty, orElse: () => '');
+
+    final courierCompany = [
+      cleanStr(json['courierCompany']),
+      cleanStr(courierMap?['company']),
+      cleanStr(deliveryPartnerMap?['company']),
+      carrier,
+    ].firstWhere((s) => s.isNotEmpty, orElse: () => '');
+
+    final courierPhone = [
+      deliveryPartnerInfo?.phone ?? '',
+      topLevelPartnerPhone,
+      cleanStr(json['courierPhone'] ?? json['courier_phone']),
+      cleanStr(courierMap?['phone']),
+      cleanStr(assignedDriverMap?['phone']),
+      cleanStr(driverMap?['phone']),
+    ].firstWhere((s) => s.isNotEmpty, orElse: () => '');
+
     final courierRating = (json['courierRating'] as num?)?.toDouble() ??
-        (json['courier']?['rating'] as num?)?.toDouble() ??
-        (json['deliveryPartner']?['rating'] as num?)?.toDouble() ??
+        (courierMap?['rating'] as num?)?.toDouble() ??
+        (deliveryPartnerMap?['rating'] as num?)?.toDouble() ??
         0.0;
 
     DateTime? deliveredAt;
@@ -1072,6 +1246,7 @@ class UserOrder {
       trackingNumber: trackingNumber,
       trackingUrl: trackingUrl,
       deliveryTracking: deliveryTracking,
+      deliveryPartnerInfo: deliveryPartnerInfo,
       isCancelled: isCancelled,
       orderStep: orderStep,
       deliverySlot: deliverySlot,
@@ -1257,11 +1432,15 @@ class UserOrder {
       },
       {
         'title': isOutForDelivery ? 'Out for Delivery' : 'Shipped & In Transit',
-        'sub': isOutForDelivery
-            ? (deliveryPartner.isNotEmpty
-                ? 'Shipment out for delivery with $deliveryPartner'
-                : 'Courier partner moving shipment towards delivery address')
-            : 'Courier partner moving shipment towards delivery address',
+        'sub': isInHouseDelivery && deliveryPartnerName.isNotEmpty
+            ? (hasDeliveryVehicle
+                ? '${isOutForDelivery ? "Out for delivery" : "Assigned"} with $deliveryPartnerName (${deliveryPartnerInfo!.formattedVehicle})'
+                : '${isOutForDelivery ? "Out for delivery" : "Assigned"} with $deliveryPartnerName ($deliveryPartner)')
+            : (isOutForDelivery
+                ? (deliveryPartner.isNotEmpty
+                    ? 'Shipment out for delivery with $deliveryPartner'
+                    : 'Courier partner moving shipment towards delivery address')
+                : 'Courier partner moving shipment towards delivery address'),
       },
       {
         'title': 'Delivered to Doorstep',
@@ -1347,6 +1526,7 @@ class UserOrder {
     String? trackingNumber,
     String? trackingUrl,
     DeliveryTracking? deliveryTracking,
+    DeliveryPartnerInfo? deliveryPartnerInfo,
     int? orderStep,
     bool? isCancelled,
     String? cancelReason,
@@ -1389,6 +1569,7 @@ class UserOrder {
       trackingNumber: trackingNumber ?? this.trackingNumber,
       trackingUrl: trackingUrl ?? this.trackingUrl,
       deliveryTracking: deliveryTracking ?? this.deliveryTracking,
+      deliveryPartnerInfo: deliveryPartnerInfo ?? this.deliveryPartnerInfo,
       orderStep: orderStep ?? this.orderStep,
       isCancelled: isCancelled ?? this.isCancelled,
       cancelReason: cancelReason ?? this.cancelReason,
@@ -1430,6 +1611,10 @@ class UserOrder {
     if (trackingNumber.isNotEmpty) 'trackingNumber': trackingNumber,
     if (trackingUrl.isNotEmpty) 'trackingUrl': trackingUrl,
     if (deliveryTracking != null) 'deliveryTracking': deliveryTracking!.toJson(),
+    if (deliveryPartnerName.isNotEmpty) 'deliveryPartnerName': deliveryPartnerName,
+    if (deliveryPartnerPhone.isNotEmpty) 'deliveryPartnerPhone': deliveryPartnerPhone,
+    if (deliveryPartnerInfo != null && deliveryPartnerInfo!.hasDetails)
+      'deliveryPartner': deliveryPartnerInfo!.toJson(),
     if (courierName.isNotEmpty) 'courierName': courierName,
     if (courierCompany.isNotEmpty) 'courierCompany': courierCompany,
     if (courierPhone.isNotEmpty) 'courierPhone': courierPhone,
@@ -1496,6 +1681,10 @@ class ConsumerOrderListResponse {
       if (o.trackingNumber.isNotEmpty) 'trackingNumber': o.trackingNumber,
       if (o.trackingUrl.isNotEmpty) 'trackingUrl': o.trackingUrl,
       if (o.deliveryTracking != null) 'deliveryTracking': o.deliveryTracking!.toJson(),
+      if (o.deliveryPartnerName.isNotEmpty) 'deliveryPartnerName': o.deliveryPartnerName,
+      if (o.deliveryPartnerPhone.isNotEmpty) 'deliveryPartnerPhone': o.deliveryPartnerPhone,
+      if (o.deliveryPartnerInfo != null && o.deliveryPartnerInfo!.hasDetails)
+        'deliveryPartner': o.deliveryPartnerInfo!.toJson(),
     }).toList(),
     if (nextToken != null) 'nextToken': nextToken,
   };

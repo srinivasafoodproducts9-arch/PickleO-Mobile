@@ -3376,16 +3376,6 @@ class AuthService {
           statusCode: response.statusCode,
         );
       } else {
-        // Fallback for mock/webhook environments
-        if (response.statusCode == 404 ||
-            response.statusCode == 501 ||
-            response.statusCode == 405) {
-          return ApiResponse.success(
-            {'webhookHandled': true},
-            message: 'Payment received (webhook verification)',
-            statusCode: 200,
-          );
-        }
         String errorMsg = 'Failed to verify payment';
         try {
           final dynamic errJson = jsonDecode(response.body);
@@ -3400,11 +3390,7 @@ class AuthService {
         return ApiResponse.error(errorMsg, statusCode: response.statusCode);
       }
     } catch (e) {
-      // Graceful offline/local fallback
-      return ApiResponse.success(
-        {'offline': true},
-        message: 'Payment completed successfully',
-      );
+      return ApiResponse.error('Payment verification connection error: ${e.toString()}');
     }
   }
 

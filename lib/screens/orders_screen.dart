@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../state/app_state.dart';
 import '../models/order.dart';
@@ -506,6 +507,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
           // Delivery Partner & Tracking Pill
           if (order.isOutForDelivery ||
+              order.hasCourierAssigned ||
               order.carrier.isNotEmpty ||
               order.trackingNumber.isNotEmpty ||
               order.deliveryTracking != null) ...[
@@ -526,9 +528,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
               child: Row(
                 children: [
                   Icon(
-                    order.isOutForDelivery
-                        ? Icons.delivery_dining_rounded
-                        : Icons.local_shipping_outlined,
+                    order.isInHouseDelivery &&
+                            order.deliveryVehicleType.isNotEmpty
+                        ? _vehicleIconFor(order.deliveryVehicleType)
+                        : (order.isOutForDelivery
+                            ? Icons.delivery_dining_rounded
+                            : Icons.local_shipping_outlined),
                     size: 16,
                     color: AppColors.orangeDark,
                   ),
@@ -547,27 +552,73 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               ),
                             ),
                           ],
-                          if (order.deliveryPartner.isNotEmpty) ...[
+                          if (order.isInHouseDelivery) ...[
                             TextSpan(
-                              text: order.deliveryPartner,
+                              text: order.deliveryPartner.isNotEmpty
+                                  ? order.deliveryPartner
+                                  : 'In-house Fleet',
                               style: GoogleFonts.poppins(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.textPrimary,
                               ),
                             ),
-                          ],
-                          if (order.trackingNumber.isNotEmpty) ...[
-                            TextSpan(
-                              text: order.deliveryPartner.isNotEmpty
-                                  ? ' • Tracking: ${order.trackingNumber}'
-                                  : 'Tracking: ${order.trackingNumber}',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.textSecondary,
+                            if (order.deliveryPartnerName.isNotEmpty) ...[
+                              TextSpan(
+                                text: ' • ${order.deliveryPartnerName}',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textPrimary,
+                                ),
                               ),
-                            ),
+                            ],
+                            if (order.deliveryPartnerInfo?.formattedVehicle
+                                    .isNotEmpty ==
+                                true) ...[
+                              TextSpan(
+                                text:
+                                    ' (${order.deliveryPartnerInfo!.formattedVehicle})',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ] else if (order.trackingNumber.isNotEmpty &&
+                                order.deliveryPartnerName.isEmpty) ...[
+                              TextSpan(
+                                text: ' • ${order.trackingNumber}',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ] else ...[
+                            if (order.deliveryPartner.isNotEmpty) ...[
+                              TextSpan(
+                                text: order.deliveryPartner,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                            if (order.trackingNumber.isNotEmpty) ...[
+                              TextSpan(
+                                text: order.deliveryPartner.isNotEmpty
+                                    ? ' • Tracking: ${order.trackingNumber}'
+                                    : 'Tracking: ${order.trackingNumber}',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
                           ],
                         ],
                       ),
@@ -575,6 +626,40 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (order.isInHouseDelivery &&
+                      order.deliveryPartnerPhone.isNotEmpty &&
+                      !order.isDelivered &&
+                      !order.isCancelled) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: () => _callDeliveryPartner(context, order),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE8F5E9),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.call_rounded,
+                                size: 12, color: AppColors.leafGreen),
+                            const SizedBox(width: 3),
+                            Text(
+                              'Call',
+                              style: GoogleFonts.poppins(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.leafGreen,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -751,4 +836,55 @@ class _OrdersScreenState extends State<OrdersScreen> {
     ),
   );
 }
+
+  IconData _vehicleIconFor(String vehicleType) {
+    final v = vehicleType.trim().toLowerCase();
+    if (v.contains('bike') ||
+        v.contains('motor') ||
+        v.contains('scooter') ||
+        v.contains('two')) {
+      return Icons.two_wheeler_rounded;
+    }
+    if (v.contains('car') || v.contains('sedan') || v.contains('hatch')) {
+      return Icons.directions_car_rounded;
+    }
+    if (v.contains('auto') || v.contains('rickshaw') || v.contains('three')) {
+      return Icons.electric_rickshaw_rounded;
+    }
+    if (v.contains('cycle') || v.contains('bicycle')) {
+      return Icons.pedal_bike_rounded;
+    }
+    if (v.contains('van') ||
+        v.contains('truck') ||
+        v.contains('tempo') ||
+        v.contains('mini')) {
+      return Icons.local_shipping_rounded;
+    }
+    return Icons.delivery_dining_rounded;
+  }
+
+  Future<void> _callDeliveryPartner(BuildContext context, UserOrder order) async {
+    final rawPhone = order.deliveryPartnerPhone;
+    final phone = rawPhone.replaceAll(RegExp(r'[^\d+]'), '');
+    if (phone.isNotEmpty) {
+      final telUri = Uri.parse('tel:$phone');
+      try {
+        if (await canLaunchUrl(telUri)) {
+          await launchUrl(telUri);
+          return;
+        }
+      } catch (_) {}
+    }
+    if (!context.mounted) return;
+    final label = order.deliveryPartnerName.isNotEmpty
+        ? '${order.deliveryPartnerName} ($rawPhone)'
+        : rawPhone;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Calling $label...'),
+        backgroundColor: AppColors.textPrimary,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
 }
