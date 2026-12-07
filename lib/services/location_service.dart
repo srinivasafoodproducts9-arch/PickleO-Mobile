@@ -45,13 +45,10 @@ class LocationService {
   static const String googleApiKey =
       'AIzaSyBvzv4a8LD36X5U1ZSiA3J1FD8R_R3jwFg';
 
-  /// Serviceable PIN codes regex matching the PickleO prototype
-  /// Serviceable regions: 11, 12, 20, 30, 38, 40, 41, 50, 52, 53, 56, 57, 60, 62, 68, 69, 70
-  static final RegExp serviceablePinRegex = RegExp(
-    r'^(11|12|20|30|38|40|41|50|52|53|56|57|60|62|68|69|70)\d{4}$',
-  );
+  /// All 6-digit Indian PIN codes are serviceable (delivery across all zones)
+  static final RegExp serviceablePinRegex = RegExp(r'^\d{6}$');
 
-  /// Validates whether a given PIN code is serviceable for dispatch
+  /// Validates whether a given PIN code has 6 digits for dispatch
   static bool isServiceablePin(String? pin) {
     if (pin == null) return false;
     final clean = pin.trim().replaceAll(RegExp(r'\D'), '');

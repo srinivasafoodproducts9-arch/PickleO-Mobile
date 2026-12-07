@@ -90,6 +90,8 @@ void main() {
       expect(cached?.pinCode, '500068');
       expect(cached?.sla, 'with in 2 days');
       expect(appState.isPinServiceable('500068'), isTrue);
+      expect(appState.isPinServiceable('751001'), isTrue);
+      expect(appState.isPinServiceable('999999'), isTrue);
     });
   });
 

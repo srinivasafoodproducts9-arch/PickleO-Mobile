@@ -392,36 +392,6 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                    if (!appState.isAddressServiceable(defAddr)) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 16),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFDAD6),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.error_outline,
-                                size: 18, color: Color(0xFF7A1F14)),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                "We don't deliver to PIN ${defAddr.postalCode} yet. Choose another address to continue.",
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: const Color(0xFF7A1F14),
-                                  height: 1.4,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ],
                   const SizedBox(height: 10),
 
@@ -3017,21 +2987,6 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
           ),
           backgroundColor: const Color(0xFF7A1F14),
           duration: const Duration(seconds: 4),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return false;
-    }
-
-    if (!appState.isAddressServiceable(defAddr)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            "PIN ${defAddr.postalCode} isn't serviceable — change address to continue",
-            style: GoogleFonts.poppins(color: Colors.white),
-          ),
-          backgroundColor: const Color(0xFF7A1F14),
-          duration: const Duration(seconds: 3),
           behavior: SnackBarBehavior.floating,
         ),
       );
