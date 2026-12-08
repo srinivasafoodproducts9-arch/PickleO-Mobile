@@ -1038,6 +1038,7 @@ class AppState extends ChangeNotifier {
 
   Future<DeliveryEstimate?> checkDeliveryEstimate({
     required String pinCode,
+    String? city,
     num? subtotal,
   }) async {
     final cleanPin = pinCode.trim();
@@ -1046,6 +1047,7 @@ class AppState extends ChangeNotifier {
     final auth = AuthService();
     final res = await auth.getDeliveryEstimate(
       pinCode: cleanPin,
+      city: city,
       subtotal: subtotal,
     );
 

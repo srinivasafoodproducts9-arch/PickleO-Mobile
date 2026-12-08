@@ -67,6 +67,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       appState
           .checkDeliveryEstimate(
         pinCode: initialPin,
+        city: appState.defaultAddress.city,
         subtotal: sizedPrice,
       )
           .then((est) {

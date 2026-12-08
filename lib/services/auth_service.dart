@@ -1831,6 +1831,7 @@ class AuthService {
   /// Target: GET /consumer/delivery-estimate?pinCode={pinCode}&subtotal={subtotal}
   Future<ApiResponse<DeliveryEstimate>> getDeliveryEstimate({
     required String pinCode,
+    String? city,
     num? subtotal,
   }) async {
     try {
@@ -1839,8 +1840,10 @@ class AuthService {
         return ApiResponse.error('Pincode is required');
       }
 
+      final cleanCity = city?.trim() ?? '';
       final queryParams = <String, String>{
         'pinCode': cleanPin,
+        if (cleanCity.isNotEmpty) 'city': cleanCity,
         if (subtotal != null) 'subtotal': subtotal.toString(),
       };
       final url = Uri.parse('$baseUrl/consumer/delivery-estimate')
